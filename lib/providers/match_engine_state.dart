@@ -32,15 +32,21 @@ class MatchEngineState extends ChangeNotifier {
   int _elapsedSeconds = 0;
   int _currentHalf = 1;
 
+  // Team-specific persistent state
+  Player? _lastHomeKeeper;
+  Player? _lastAwayKeeper;
+
   MatchEngineState({
     required this.matchId,
     required this.homePlayers,
     required this.awayPlayers,
   }) {
-    // Pre-select first GK from away team as default keeper.
-    _selectedKeeper = awayPlayers
-        .where((p) => p.isGoalkeeper)
-        .firstOrNull;
+    // Initialize default keepers
+    _lastHomeKeeper = homePlayers.where((p) => p.isGoalkeeper).firstOrNull;
+    _lastAwayKeeper = awayPlayers.where((p) => p.isGoalkeeper).firstOrNull;
+
+    // Set initial goalkeeper (Away team defends first as Home attacks)
+    _selectedKeeper = _lastAwayKeeper;
   }
 
   // ── Getters ──────────────────────────────────────────────
@@ -114,8 +120,10 @@ class MatchEngineState extends ChangeNotifier {
     _selectedShooter = null; // Reset shooter when switching teams
 
     // Auto-select keeper from the new defending team.
-    final keepers = defendingKeepers;
-    _selectedKeeper = keepers.isNotEmpty ? keepers.first : null;
+    // If Home is attacking -> Away is defending -> use _lastAwayKeeper
+    _selectedKeeper = _attackingTeam == AttackingTeam.home
+        ? _lastAwayKeeper
+        : _lastHomeKeeper;
 
     notifyListeners();
   }
@@ -147,7 +155,21 @@ class MatchEngineState extends ChangeNotifier {
 
   void selectKeeper(Player player) {
     _selectedKeeper = player;
+    
+    // Update persistent choice
+    if (homePlayers.contains(player)) {
+      _lastHomeKeeper = player;
+    } else {
+      _lastAwayKeeper = player;
+    }
+    
     notifyListeners();
+  }
+
+  void selectKeeperById(String playerId) {
+    final allPlayers = [...homePlayers, ...awayPlayers];
+    final p = allPlayers.where((p) => p.id == playerId).firstOrNull;
+    if (p != null) selectKeeper(p);
   }
 
   void setHalf(int half) {
@@ -245,8 +267,9 @@ class MatchEngineState extends ChangeNotifier {
     _selectedShooter = null;
 
     // Auto-select keeper from the new defending team
-    final keepers = defendingKeepers;
-    _selectedKeeper = keepers.isNotEmpty ? keepers.first : null;
+    _selectedKeeper = _attackingTeam == AttackingTeam.home
+        ? _lastAwayKeeper
+        : _lastHomeKeeper;
   }
 
   /// Reset current input fields (not the event log).

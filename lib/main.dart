@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'database/database.dart';
+import 'providers/database_provider.dart';
 import 'screens/home_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: AntigraviteyApp()));
+  final db = AppDatabase();
+  runApp(ProviderScope(
+    child: DatabaseProvider(database: db, child: const AntigraviteyApp()),
+  ));
 }
 
 class AntigraviteyApp extends StatelessWidget {

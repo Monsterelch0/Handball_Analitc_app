@@ -1,10 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import '../database/database.dart' as db;
 import '../models/models.dart';
+import '../providers/database_provider.dart';
 import 'match_engine_screen.dart';
 
 class MatchSetupScreen extends StatefulWidget {
-  const MatchSetupScreen({super.key});
+  final String? initialHomeTeamId;
+  final String? initialAwayTeamId;
+
+  const MatchSetupScreen({
+    super.key,
+    this.initialHomeTeamId,
+    this.initialAwayTeamId,
+  });
 
   @override
   State<MatchSetupScreen> createState() => _MatchSetupScreenState();
@@ -20,6 +29,10 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
   // Players
   final List<Player> _homePlayers = [];
   final List<Player> _awayPlayers = [];
+  
+  // IDs (null if manually entered/new)
+  String? _homeTeamId;
+  String? _awayTeamId;
 
   // Currently adding player
   bool _addingHomePlayer = true;
@@ -36,6 +49,53 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     ('RA', 'Rechtsaußen'),
     ('KM', 'Kreisläufer'),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialHomeTeamId != null) {
+      _loadTeamById(widget.initialHomeTeamId!, true);
+    }
+    if (widget.initialAwayTeamId != null) {
+      _loadTeamById(widget.initialAwayTeamId!, false);
+    }
+  }
+
+  Future<void> _loadTeamById(String teamId, bool isHome) async {
+    // Wait for frame to ensure context is available for provider
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final database = DatabaseProvider.of(context);
+      final team = await database.teamDao.getTeamById(teamId);
+      if (team == null) return;
+      
+      final dbPlayers = await database.playerDao.getPlayersByTeam(teamId);
+      final modelPlayers = dbPlayers.map((p) => Player(
+        id: p.id,
+        teamId: isHome ? 'home' : 'away',
+        lastName: p.lastName,
+        firstName: p.firstName,
+        jerseyNo: p.jerseyNo,
+        position: p.position ?? 'KM',
+        createdAt: p.createdAt,
+        updatedAt: p.updatedAt,
+      )).toList();
+
+      setState(() {
+        if (isHome) {
+          _homeTeamController.text = team.name;
+          _homeTeamId = team.id;
+          _homePlayers.clear();
+          _homePlayers.addAll(modelPlayers);
+        } else {
+          _awayTeamController.text = team.name;
+          _awayTeamId = team.id;
+          _awayPlayers.clear();
+          _awayPlayers.addAll(modelPlayers);
+        }
+      });
+    });
+  }
 
   @override
   void dispose() {
@@ -123,6 +183,8 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
           matchId: const Uuid().v4(),
           homeTeamName: _homeTeamController.text,
           awayTeamName: _awayTeamController.text,
+          homeTeamId: _homeTeamId,
+          awayTeamId: _awayTeamId,
           homePlayers: _homePlayers,
           awayPlayers: _awayPlayers,
         ),
@@ -280,14 +342,31 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextFormField(
-          controller: controller,
-          decoration: InputDecoration(
-            labelText: label,
-            prefixIcon: Icon(Icons.shield, color: color),
-            border: const OutlineInputBorder(),
-          ),
-          style: TextStyle(color: color, fontWeight: FontWeight.bold),
+        Row(
+          children: [
+            Expanded(
+              child: TextFormField(
+                controller: controller,
+                decoration: InputDecoration(
+                  labelText: label,
+                  prefixIcon: Icon(Icons.shield, color: color),
+                  border: const OutlineInputBorder(),
+                ),
+                style: TextStyle(color: color, fontWeight: FontWeight.bold),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: () => _loadTeamFromDb(isHome, controller),
+              icon: const Icon(Icons.download_rounded, size: 16),
+              label: const Text('Laden', style: TextStyle(fontSize: 12)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: color,
+                side: BorderSide(color: color.withValues(alpha: 0.3)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         Text(
@@ -331,6 +410,61 @@ class _MatchSetupScreenState extends State<MatchSetupScreen> {
         ),
       ],
     );
+  }
+
+  /// Pick a saved team from the database and load its roster.
+  Future<void> _loadTeamFromDb(bool isHome, TextEditingController nameCtrl) async {
+    final database = DatabaseProvider.of(context);
+    final teams = await database.teamDao.getAllTeams();
+
+    if (teams.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Keine gespeicherten Teams vorhanden')),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    final picked = await showDialog<db.Team>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Team laden'),
+        children: teams.map((t) => SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, t),
+          child: Text(t.name),
+        )).toList(),
+      ),
+    );
+
+    if (picked == null) return;
+
+    // Load players
+    final dbPlayers = await database.playerDao.getPlayersByTeam(picked.id);
+    final modelPlayers = dbPlayers.map((p) => Player(
+      id: p.id,
+      teamId: picked.id,
+      lastName: p.lastName,
+      firstName: p.firstName,
+      jerseyNo: p.jerseyNo,
+      position: p.position,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    )).toList();
+
+    setState(() {
+      nameCtrl.text = picked.name;
+      if (isHome) {
+        _homeTeamId = picked.id;
+        _homePlayers.clear();
+        _homePlayers.addAll(modelPlayers);
+      } else {
+        _awayTeamId = picked.id;
+        _awayPlayers.clear();
+        _awayPlayers.addAll(modelPlayers);
+      }
+    });
   }
 }
 

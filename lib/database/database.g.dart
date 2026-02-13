@@ -2348,6 +2348,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PlayersTable players = $PlayersTable(this);
   late final $MatchesTable matches = $MatchesTable(this);
   late final $EventsTable events = $EventsTable(this);
+  late final TeamDao teamDao = TeamDao(this as AppDatabase);
+  late final PlayerDao playerDao = PlayerDao(this as AppDatabase);
+  late final MatchDao matchDao = MatchDao(this as AppDatabase);
+  late final EventDao eventDao = EventDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();

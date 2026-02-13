@@ -4,6 +4,11 @@ import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 
+import 'team_dao.dart';
+import 'player_dao.dart';
+import 'match_dao.dart';
+import 'event_dao.dart';
+
 part 'database.g.dart';
 
 // ── Tables ───────────────────────────────────────────────
@@ -81,12 +86,30 @@ class Events extends Table {
 
 // ── Database ─────────────────────────────────────────────
 
-@DriftDatabase(tables: [Teams, Players, Matches, Events])
+@DriftDatabase(
+  tables: [Teams, Players, Matches, Events],
+  daos: [TeamDao, PlayerDao, MatchDao, EventDao],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
   int get schemaVersion => 1;
+
+  // Convenient DAO accessors
+  TeamDao get teamDao => TeamDao(this);
+  PlayerDao get playerDao => PlayerDao(this);
+  MatchDao get matchDao => MatchDao(this);
+  EventDao get eventDao => EventDao(this);
+
+  Future<void> deleteEverything() {
+    return transaction(() async {
+      await delete(events).go();
+      await delete(matches).go();
+      await delete(players).go();
+      await delete(teams).go();
+    });
+  }
 }
 
 LazyDatabase _openConnection() {

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import 'package:drift/drift.dart' as drift;
+import '../database/database.dart' as db;
 import '../models/models.dart';
+import '../providers/database_provider.dart';
 import '../providers/match_engine_state.dart';
 import '../widgets/widgets.dart';
 
@@ -15,6 +18,8 @@ class MatchEngineScreen extends StatefulWidget {
   final List<Player> awayPlayers;
   final String homeTeamName;
   final String awayTeamName;
+  final String? homeTeamId;
+  final String? awayTeamId;
 
   const MatchEngineScreen({
     super.key,
@@ -23,6 +28,8 @@ class MatchEngineScreen extends StatefulWidget {
     required this.awayPlayers,
     required this.homeTeamName,
     required this.awayTeamName,
+    this.homeTeamId,
+    this.awayTeamId,
   });
 
   @override
@@ -132,6 +139,12 @@ class _MatchEngineScreenState extends State<MatchEngineScreen> {
               ),
             ),
           ),
+        ),
+        const SizedBox(width: 8),
+        IconButton(
+          icon: const Icon(Icons.stop_circle_outlined, color: Color(0xFFEF4444)),
+          tooltip: 'Spiel beenden',
+          onPressed: _finishMatch,
         ),
         const SizedBox(width: 8),
       ],
@@ -1420,4 +1433,166 @@ class _MatchEngineScreenState extends State<MatchEngineScreen> {
       ),
     );
   }
-}
+
+  Future<void> _finishMatch() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Spiel beenden?'),
+        content: const Text(
+            'Das Spiel wird gespeichert und kann im Verlauf angesehen werden.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Abbrechen'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Beenden & Speichern',
+                style: TextStyle(color: Color(0xFF10B981))),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+    if (!mounted) return;
+
+    final database = DatabaseProvider.of(context);
+    final now = DateTime.now();
+
+    try {
+      // 1. Resolve Teams
+      var hId = widget.homeTeamId;
+      if (hId == null) {
+        hId = const Uuid().v4();
+        await database.teamDao.insertTeam(db.TeamsCompanion(
+          id: drift.Value(hId),
+          name: drift.Value(widget.homeTeamName),
+          updatedAt: drift.Value(now),
+        ));
+      }
+
+      var aId = widget.awayTeamId;
+      if (aId == null) {
+        aId = const Uuid().v4();
+        await database.teamDao.insertTeam(db.TeamsCompanion(
+          id: drift.Value(aId),
+          name: drift.Value(widget.awayTeamName),
+          updatedAt: drift.Value(now),
+        ));
+      }
+
+      // 2. Ensure Players
+      Future<void> ensurePlayers(List<Player> roster, String tId) async {
+        final existing = await database.playerDao.getPlayersByTeam(tId);
+        final existingIds = existing.map((p) => p.id).toSet();
+
+        final toInsert = <db.PlayersCompanion>[];
+        for (final p in roster) {
+          if (!existingIds.contains(p.id)) {
+            toInsert.add(db.PlayersCompanion(
+              id: drift.Value(p.id),
+              teamId: drift.Value(tId),
+              firstName: drift.Value(p.firstName),
+              lastName: drift.Value(p.lastName),
+              jerseyNo: drift.Value(p.jerseyNo),
+              position: drift.Value(p.position),
+              createdAt: drift.Value(now),
+              updatedAt: drift.Value(now),
+            ));
+          }
+        }
+        if (toInsert.isNotEmpty) {
+          await database.playerDao.insertPlayers(toInsert);
+        }
+      }
+
+      await ensurePlayers(widget.homePlayers, hId);
+      await ensurePlayers(widget.awayPlayers, aId);
+
+      // 3. Match
+      await database.matchDao.insertMatch(db.MatchesCompanion(
+        id: drift.Value(widget.matchId),
+        homeTeamId: drift.Value(hId),
+        awayTeamId: drift.Value(aId),
+        matchDate: drift.Value(now),
+        homeScore: drift.Value(_state.homeGoals),
+        awayScore: drift.Value(_state.awayGoals),
+        status: const drift.Value('finished'),
+        venue: const drift.Value('Home Arena'),
+        createdAt: drift.Value(now),
+      ));
+
+      // 4. Events
+      final eventCompanions = <db.EventsCompanion>[];
+      
+      for (final e in _state.events) {
+         String eTeamId = e.teamId;
+         
+         // Extract player ID safely
+         String? pId;
+         if (e is EventShot) {
+           pId = e.shooterId;
+         } else if (e is EventTurnover) {
+           pId = e.playerId;
+         } else if (e is EventSuspension) {
+           pId = e.playerId;
+         }
+
+         // Resolve empty team IDs from manual entry
+         if (eTeamId.isEmpty || eTeamId == 'home' || eTeamId == 'away') {
+            if (pId != null && widget.homePlayers.any((p) => p.id == pId)) {
+              eTeamId = hId;
+            } else if (pId != null && widget.awayPlayers.any((p) => p.id == pId)) {
+              eTeamId = aId;
+            }
+         }
+
+         eventCompanions.add(db.EventsCompanion(
+           id: drift.Value(e.id),
+           matchId: drift.Value(widget.matchId),
+           teamId: drift.Value(eTeamId),
+           eventType: drift.Value(e is EventShot ? 'shot' : e is EventTurnover ? 'turnover' : 'suspension'),
+           playerId: drift.Value(pId),
+           gameTimeSec: drift.Value(e.gameTimeSec),
+           half: drift.Value(e.half),
+           
+           // Shot specific
+           result: drift.Value(e is EventShot ? e.result : null),
+           shotType: drift.Value(e is EventShot ? e.shotType : null),
+           originX: drift.Value(e is EventShot ? e.originX : e is EventTurnover ? e.courtX : null),
+           originY: drift.Value(e is EventShot ? e.originY : e is EventTurnover ? e.courtY : null),
+           targetCol: drift.Value(e is EventShot ? e.targetCol : null),
+           targetRow: drift.Value(e is EventShot ? e.targetRow : null),
+           goalkeeperId: drift.Value(e is EventShot ? e.goalkeeperId : null),
+           isFastBreak: drift.Value(e is EventShot ? e.isFastBreak : false),
+           
+           // Turnover/Suspension specific
+           subType: drift.Value(
+               e is EventTurnover ? e.type.name 
+             : e is EventSuspension ? e.type.name 
+             : null),
+           durationSec: drift.Value(e is EventSuspension ? e.durationSec : null),
+           
+           createdAt: drift.Value(now),
+         ));
+      }
+
+      await database.eventDao.insertEvents(eventCompanions);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Spiel gespeichert!')),
+        );
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } catch (e) {
+      debugPrint('Error saving match: $e');
+      if (mounted) {
+         ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Fehler beim Speichern: $e')),
+        );
+      }
+    }
+  }}

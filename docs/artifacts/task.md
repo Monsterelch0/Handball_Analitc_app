@@ -42,20 +42,23 @@
 - [x] **Suspension Team Picker**: Players divided by team in suspension dialog
 
 ## Sprint 2: Data Integration
-- [/] **Manual Team/Player Management**: Create teams and players manually (Amateur league support - Basic implementation in MatchSetup)
-- [ ] nuLiga REST service (roster + schedule import)
-- [ ] handball.net ICS parser (match calendar)
-- [ ] Team/roster management UI
-- [ ] Match calendar UI
+- [x] **Data Persistence**: Implement Drift DAOs (Teams, Players, Matches, Events) & Database Provider
+- [x] **Team Management UI**: List, create, edit, delete teams & manage rosters
+- [x] **Match History UI**: View past matches and scores (Calendar/History)
+- [x] **Home Screen Integration**: Live stats & recent matches from database
+- [x] **Match Persistence**: Save game data to local DB on match end
+- [ ] nuLiga REST service (roster + schedule import) - *Deferred due to API access*
+- [ ] handball.net ICS parser (match calendar) - *Deferred*
 
-## Sprint 3: Advanced Analytics
+## Sprint 3: ICS Import & Team Features
+- [ ] **ICS Schedule Import**: Fetch & parse match calendar from nuLiga/handball.net URL
+- [ ] **Home Team Setting**: Select "My Team" to highlight matches and auto-set sides
+- [ ] **Imported Match Management**: View imported schedule, convert to live match
+- [ ] **Roster Management**: improved flow for adding players to imported teams
+
+## Sprint 4: Advanced Analytics
 - [ ] Weighted Efficiency / Threat Score algorithm
 - [ ] Shot-origin heatmap visualization
-- [ ] Sankey diagram (shot-flow)
-- [ ] Inverse-goalkeeper scouting report
-- [ ] Player profile dashboard
-
-## Sprint 4: Polish & Release
 - [ ] Responsive design (mobile/tablet/desktop)
 - [ ] Dark mode & theming
 - [ ] Auth & Row-Level Security
