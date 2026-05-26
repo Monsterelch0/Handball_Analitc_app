@@ -1,4 +1,4 @@
-# Antigravitey — Handball Analytics Ecosystem
+Handball Analytics Ecosystem
 
 A cross-platform "Moneyball for Handball" scouting tool that tracks spatial shot origins, goal-target coordinates, and provides an inverse-goalkeeper relational model.
 
